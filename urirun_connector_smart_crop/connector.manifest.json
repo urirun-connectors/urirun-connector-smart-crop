@@ -52,7 +52,7 @@
   },
   "install": {
     "pip": "urirun-connector-smart-crop",
-    "local": "pip install -e /home/tom/github/if-uri/urirun-connector-smart-crop"
+    "local": "pip install -e ~/github/if-uri/urirun-connector-smart-crop"
   },
   "adapterKinds": [
     "local-function"
