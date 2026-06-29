@@ -716,6 +716,10 @@ def _fake_paddle_detector(monkeypatch, polys: list) -> None:
         "urirun_connector_smart_crop.core._get_paddle_detector",
         lambda *a, **k: _Det(),
     )
+    monkeypatch.setattr(
+        "urirun_connector_smart_crop._crop_ocr._get_paddle_detector",
+        lambda *a, **k: _Det(),
+    )
 
 
 def test_paddleocr_backend_crops_to_detected_text(monkeypatch, tmp_path: Path) -> None:
@@ -842,6 +846,8 @@ def test_auto_prefers_tesseract_when_confident(monkeypatch) -> None:
         return {"ok": False, "backend": "paddleocr"}
 
     monkeypatch.setattr(core, "_paddleocr_text_boxes", _no_paddle)
+    import urirun_connector_smart_crop._crop_ocr as _crop_ocr_mod
+    monkeypatch.setattr(_crop_ocr_mod, "_paddleocr_text_boxes", _no_paddle)
     res = core._detect_text_boxes(Image.new("RGB", (200, 300), (255, 255, 255)), backend="auto")
     assert res["ok"] and res["backend"] == "tesseract"
     assert called["paddle"] is False  # fast path, no escalation
@@ -854,9 +860,12 @@ def test_auto_escalates_to_paddle_when_tesseract_uncertain(monkeypatch) -> None:
         "conf": ["90"] * 2, "text": ["a", "b"],
         "left": [10, 20], "top": [10, 20], "width": [20, 20], "height": [10, 10],
     })
-    monkeypatch.setattr(core, "_paddleocr_text_boxes", lambda *_a, **_k: {
+    _paddle_stub = lambda *_a, **_k: {  # noqa: E731
         "ok": True, "backend": "paddleocr", "boxes": [[1, 1, 9, 9]] * 3,
         "wordCount": 3, "lineHeight": 8.0, "clean": True,
-    })
+    }
+    monkeypatch.setattr(core, "_paddleocr_text_boxes", _paddle_stub)
+    import urirun_connector_smart_crop._crop_ocr as _crop_ocr_mod
+    monkeypatch.setattr(_crop_ocr_mod, "_paddleocr_text_boxes", _paddle_stub)
     res = core._detect_text_boxes(Image.new("RGB", (200, 300), (255, 255, 255)), backend="auto")
     assert res["ok"] and res["backend"] == "paddleocr"  # escalated
