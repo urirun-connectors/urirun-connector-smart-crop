@@ -1,0 +1,9 @@
+# local.dev.txt — locally developed dependencies of this project (generated 2026-07-04)
+# by ~/github/local.dev.sh — DO NOT EDIT; see ~/github/local.dev.md
+# project: urirun-connector-smart-crop 0.1.0 (python) at /home/tom/github/if-uri/urirun-connector-smart-crop
+# deps declared: 8 | with local source: 1
+
+## LOCAL DEPS  (dep | required | local source (version) | installed | status)
+urirun | >=0.4.14 | /home/tom/github/if-uri/urirun/adapters/python (0.4.190) | 0.4.190 editable | OK-EDITABLE  [pyproject.toml]
+
+## EXTERNAL DEPS (no local source, 7): numpy, opencv-python-headless, paddleocr, paddlepaddle, pillow, pytesseract, pytest
