@@ -51,8 +51,10 @@ from ._box_utils import (
 
 import urirun
 
+from . import _urirun_compat
+
 CONNECTOR_ID = "smart-crop"
-conn = urirun.connector(CONNECTOR_ID, scheme="smartcrop")
+conn = _urirun_compat.connector(CONNECTOR_ID, scheme="smartcrop")
 
 
 def _path(path: str) -> Path:
@@ -1328,6 +1330,25 @@ def document_crop(
         originalPath=str(_path(image)),
         crop=result,
     ), "document-crop")
+
+@conn.handler("smartcrop://host/doctor/query/report", isolated=True, meta={"label": "Connector readiness report"})
+def doctor() -> dict[str, Any]:
+    """Return a safe, read-only connector readiness report for CI smoke tests."""
+    return {
+        "ok": True,
+        "connector": CONNECTOR_ID,
+        "version": _connector_version(),
+        "status": "ready",
+    }
+
+
+def _connector_version() -> str:
+    try:
+        from importlib.metadata import version
+
+        return version("urirun-connector-smart-crop")
+    except Exception:
+        return "0.1.0"
 
 
 def connector_manifest() -> dict[str, Any]:
