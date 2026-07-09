@@ -103,18 +103,11 @@ def _opencv_contour_score(
     return area * area_bonus * shape_bonus * edge_penalty * top_band_penalty * wide_strip_penalty * content_bonus * mask_bonus
 
 
-def _opencv_process_contour(
-    contour: Any,
-    mask_name: str,
-    gray: Any,
-    edges: Any,
-    aw: int,
-    ah: int,
-    min_area: float,
-) -> "dict[str, Any] | None":
-    """Score a single OpenCV contour as a document candidate; return None if rejected."""
+def _opencv_contour_rect(
+    contour: Any, aw: int, ah: int, min_area: float
+) -> "tuple[float, int, int, int, int, float, float] | None":
+    """Validate bbox geometry; return (area, x, y, w, h, bbox_ratio, aspect) or None."""
     import cv2
-    import numpy as np
 
     area = float(cv2.contourArea(contour))
     if area < min_area:
@@ -129,6 +122,15 @@ def _opencv_process_contour(
     long_aspect = max(aspect, 1.0 / max(0.001, aspect))
     if long_aspect > 8.5:
         return None
+    return area, x, y, w, h, bbox_ratio, aspect
+
+
+def _opencv_contour_quad_metrics(
+    contour: Any, area: float, aw: int, ah: int
+) -> "tuple[Any, float, float] | None":
+    """Validate quad geometry; return (quad, quad_ratio, fill) or None."""
+    import cv2
+
     quad = _contour_quad(contour)
     if quad is None:
         return None
@@ -139,7 +141,29 @@ def _opencv_process_contour(
     quad_ratio = quad_area / float(aw * ah)
     if quad_ratio < 0.018 or quad_ratio > 0.985:
         return None
-    fill = area / max(1.0, quad_area)
+    return quad, quad_ratio, area / max(1.0, quad_area)
+
+
+def _opencv_process_contour(
+    contour: Any,
+    mask_name: str,
+    gray: Any,
+    edges: Any,
+    aw: int,
+    ah: int,
+    min_area: float,
+) -> "dict[str, Any] | None":
+    """Score a single OpenCV contour as a document candidate; return None if rejected."""
+    import numpy as np
+
+    rect = _opencv_contour_rect(contour, aw, ah, min_area)
+    if rect is None:
+        return None
+    area, x, y, w, h, bbox_ratio, aspect = rect
+    quad_metrics = _opencv_contour_quad_metrics(contour, area, aw, ah)
+    if quad_metrics is None:
+        return None
+    quad, quad_ratio, fill = quad_metrics
     touches_edge = x <= 2 or y <= 2 or x + w >= aw - 3 or y + h >= ah - 3
     if touches_edge and (bbox_ratio > 0.66 or quad_ratio > 0.66):
         return None
@@ -287,10 +311,54 @@ def _opencv_document_crop(
     }
 
 
+def _text_region_score_contour(
+    contour: Any, gray: Any, aw: int, ah: int, dark_threshold: int, bright_threshold: int
+) -> "dict[str, Any] | None":
+    """Score a single text-region contour candidate; return None if rejected."""
+    import cv2
+    import numpy as np
+
+    area = float(cv2.contourArea(contour))
+    if area < max(180.0, aw * ah * 0.0025):
+        return None
+    x, y, w, h = cv2.boundingRect(contour)
+    if w < 24 or h < 18:
+        return None
+    bbox_ratio = (w * h) / float(aw * ah)
+    if bbox_ratio < 0.0018 or bbox_ratio > 0.42:
+        return None
+    aspect = w / float(h)
+    if not (0.22 <= aspect <= 7.8):
+        return None
+    touches_edge = x <= 2 or y <= 2 or x + w >= aw - 3 or y + h >= ah - 3
+    if touches_edge and bbox_ratio > 0.18:
+        return None
+    region = gray[y:y + h, x:x + w]
+    ink_density = float(np.count_nonzero(region < dark_threshold)) / float(max(1, region.size))
+    paper_density = float(np.count_nonzero(region > bright_threshold)) / float(max(1, region.size))
+    if ink_density < 0.006:
+        return None
+    score = area * min(1.4, ink_density * 14.0) * max(0.25, min(1.2, paper_density * 4.0))
+    if 0.35 <= aspect <= 3.8:
+        score *= 1.25
+    if y > ah * 0.18:
+        score *= 1.12
+    return {
+        "bbox": (x, y, w, h),
+        "score": score,
+        "area": area,
+        "aspect": aspect,
+        "bboxArea": bbox_ratio,
+        "darkThreshold": dark_threshold,
+        "brightThreshold": bright_threshold,
+        "inkDensity": ink_density,
+        "paperDensity": paper_density,
+    }
+
+
 def _text_region_collect_text_candidates(gray: Any, aw: int, ah: int) -> "list[dict[str, Any]]":
     """Scan all (dark_threshold, bright_threshold) pairs; return scored text-region candidates."""
     import cv2
-    import numpy as np
 
     text_candidates: list[dict[str, Any]] = []
     for dark_threshold in (90, 80, 70, 60):
@@ -304,43 +372,61 @@ def _text_region_collect_text_candidates(gray: Any, aw: int, ah: int) -> "list[d
             mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (19, 9)), iterations=2)
             contours, _hierarchy = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             for contour in contours:
-                area = float(cv2.contourArea(contour))
-                if area < max(180.0, aw * ah * 0.0025):
-                    continue
-                x, y, w, h = cv2.boundingRect(contour)
-                if w < 24 or h < 18:
-                    continue
-                bbox_ratio = (w * h) / float(aw * ah)
-                if bbox_ratio < 0.0018 or bbox_ratio > 0.42:
-                    continue
-                aspect = w / float(h)
-                if not (0.22 <= aspect <= 7.8):
-                    continue
-                touches_edge = x <= 2 or y <= 2 or x + w >= aw - 3 or y + h >= ah - 3
-                if touches_edge and bbox_ratio > 0.18:
-                    continue
-                region = gray[y:y + h, x:x + w]
-                ink_density = float(np.count_nonzero(region < dark_threshold)) / float(max(1, region.size))
-                paper_density = float(np.count_nonzero(region > bright_threshold)) / float(max(1, region.size))
-                if ink_density < 0.006:
-                    continue
-                score = area * min(1.4, ink_density * 14.0) * max(0.25, min(1.2, paper_density * 4.0))
-                if 0.35 <= aspect <= 3.8:
-                    score *= 1.25
-                if y > ah * 0.18:
-                    score *= 1.12
-                text_candidates.append({
-                    "bbox": (x, y, w, h),
-                    "score": score,
-                    "area": area,
-                    "aspect": aspect,
-                    "bboxArea": bbox_ratio,
-                    "darkThreshold": dark_threshold,
-                    "brightThreshold": bright_threshold,
-                    "inkDensity": ink_density,
-                    "paperDensity": paper_density,
-                })
+                candidate = _text_region_score_contour(contour, gray, aw, ah, dark_threshold, bright_threshold)
+                if candidate is not None:
+                    text_candidates.append(candidate)
     return text_candidates
+
+
+def _paper_score_contour(
+    contour: Any, aw: int, ah: int, tx: int, ty: int, tw: int, th: int, bright_threshold: int
+) -> "dict[str, Any] | None":
+    """Score a single bright paper contour against the text bbox; return None if rejected."""
+    import cv2
+
+    area = float(cv2.contourArea(contour))
+    if area < max(220.0, aw * ah * 0.008):
+        return None
+    x, y, w, h = cv2.boundingRect(contour)
+    bbox_ratio = (w * h) / float(aw * ah)
+    if bbox_ratio < 0.015 or bbox_ratio > 0.68:
+        return None
+    ix = max(0, min(x + w, tx + tw) - max(x, tx))
+    iy = max(0, min(y + h, ty + th) - max(y, ty))
+    overlap = (ix * iy) / float(max(1, tw * th))
+    if overlap < 0.28:
+        return None
+    aspect = w / float(h)
+    if not (0.18 <= aspect <= 5.0):
+        return None
+    touches_edge = x <= 2 or y <= 2 or x + w >= aw - 3 or y + h >= ah - 3
+    if touches_edge and bbox_ratio > 0.36:
+        return None
+    top_overhang = max(0, ty - y) / float(max(1, h))
+    bottom_overhang = max(0, (y + h) - (ty + th)) / float(max(1, h))
+    side_overhang = (
+        max(0, tx - x) + max(0, (x + w) - (tx + tw))
+    ) / float(max(1, w))
+    overhang_penalty = max(0.18, 1.0 - (max(0.0, top_overhang - 0.24) * 1.45) - (max(0.0, side_overhang - 0.72) * 0.65))
+    score = area * overlap * overhang_penalty
+    if top_overhang > 0.48:
+        score *= 0.55
+    if bottom_overhang < 0.03:
+        score *= 0.82
+    if 0.25 <= aspect <= 2.2:
+        score *= 1.18
+    return {
+        "bbox": (x, y, w, h),
+        "score": score,
+        "area": area,
+        "aspect": aspect,
+        "bboxArea": bbox_ratio,
+        "overlap": overlap,
+        "brightThreshold": bright_threshold,
+        "topOverhang": top_overhang,
+        "bottomOverhang": bottom_overhang,
+        "sideOverhang": side_overhang,
+    }
 
 
 def _text_region_collect_paper_candidates(
@@ -356,49 +442,9 @@ def _text_region_collect_paper_candidates(
         bright = cv2.morphologyEx(bright, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)), iterations=1)
         contours, _hierarchy = cv2.findContours(bright, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for contour in contours:
-            area = float(cv2.contourArea(contour))
-            if area < max(220.0, aw * ah * 0.008):
-                continue
-            x, y, w, h = cv2.boundingRect(contour)
-            bbox_ratio = (w * h) / float(aw * ah)
-            if bbox_ratio < 0.015 or bbox_ratio > 0.68:
-                continue
-            ix = max(0, min(x + w, tx + tw) - max(x, tx))
-            iy = max(0, min(y + h, ty + th) - max(y, ty))
-            overlap = (ix * iy) / float(max(1, tw * th))
-            if overlap < 0.28:
-                continue
-            aspect = w / float(h)
-            if not (0.18 <= aspect <= 5.0):
-                continue
-            touches_edge = x <= 2 or y <= 2 or x + w >= aw - 3 or y + h >= ah - 3
-            if touches_edge and bbox_ratio > 0.36:
-                continue
-            top_overhang = max(0, ty - y) / float(max(1, h))
-            bottom_overhang = max(0, (y + h) - (ty + th)) / float(max(1, h))
-            side_overhang = (
-                max(0, tx - x) + max(0, (x + w) - (tx + tw))
-            ) / float(max(1, w))
-            overhang_penalty = max(0.18, 1.0 - (max(0.0, top_overhang - 0.24) * 1.45) - (max(0.0, side_overhang - 0.72) * 0.65))
-            score = area * overlap * overhang_penalty
-            if top_overhang > 0.48:
-                score *= 0.55
-            if bottom_overhang < 0.03:
-                score *= 0.82
-            if 0.25 <= aspect <= 2.2:
-                score *= 1.18
-            paper_candidates.append({
-                "bbox": (x, y, w, h),
-                "score": score,
-                "area": area,
-                "aspect": aspect,
-                "bboxArea": bbox_ratio,
-                "overlap": overlap,
-                "brightThreshold": bright_threshold,
-                "topOverhang": top_overhang,
-                "bottomOverhang": bottom_overhang,
-                "sideOverhang": side_overhang,
-            })
+            candidate = _paper_score_contour(contour, aw, ah, tx, ty, tw, th, bright_threshold)
+            if candidate is not None:
+                paper_candidates.append(candidate)
     return paper_candidates
 
 
@@ -532,6 +578,23 @@ def _text_region_document_crop(
     }
 
 
+def _fill_ratio_component_score(
+    stats_row: Any, total: float, aw: int, ah: int
+) -> "tuple[float, int, int, int, int, float, float] | None":
+    """Score one connected component; return (score,x,y,bw,bh,fill,aspect) or None if rejected."""
+    x, y, bw, bh, area = (int(v) for v in stats_row)
+    box = bw * bh
+    if box < 0.01 * total or box > 0.6 * total or bw < 20 or bh < 20:
+        return None
+    if x <= 1 or y <= 1 or x + bw >= aw - 1 or y + bh >= ah - 1:
+        return None
+    fill = area / float(box)
+    aspect = max(bw, bh) / float(max(1, min(bw, bh)))
+    if fill > 0.55 and aspect < 6:
+        return (fill * area, x, y, bw, bh, fill, aspect)
+    return None
+
+
 def _fill_ratio_find_best_component(
     gray: Any, total: float, aw: int, ah: int
 ) -> "tuple[float, int, int, int, int, float, float] | None":
@@ -549,19 +612,9 @@ def _fill_ratio_find_best_component(
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, close, iterations=1)
         count, _labels, stats, _c = cv2.connectedComponentsWithStats(mask, 8)
         for i in range(1, count):
-            x, y, bw, bh, area = (int(v) for v in stats[i])
-            box = bw * bh
-            if box < 0.01 * total or box > 0.6 * total or bw < 20 or bh < 20:
-                continue
-            touches = x <= 1 or y <= 1 or x + bw >= aw - 1 or y + bh >= ah - 1
-            if touches:
-                continue
-            fill = area / float(box)
-            aspect = max(bw, bh) / float(max(1, min(bw, bh)))
-            if fill > 0.55 and aspect < 6:
-                score = fill * area
-                if best is None or score > best[0]:
-                    best = (score, x, y, bw, bh, fill, aspect)
+            scored = _fill_ratio_component_score(stats[i], total, aw, ah)
+            if scored is not None and (best is None or scored[0] > best[0]):
+                best = scored
     return best
 
 
@@ -653,34 +706,29 @@ def _fill_ratio_document_crop(
     }
 
 
-def _orient_document_image(image, *, auto_orient: bool = True, prefer_portrait: bool = True) -> tuple[Any, dict[str, Any]]:
-    if not auto_orient:
-        return image, {"enabled": False, "angle": 0, "reason": "disabled", "width": image.size[0], "height": image.size[1]}
-
-    # A trained orientation classifier is authoritative when available: tesseract OSD fails on
-    # receipts and the geometric row/col score is backwards for narrow documents. Only the
-    # geometric cascade below runs when the model is absent or not confident.
+def _orient_with_paddle(image, prefer_portrait: bool) -> "tuple[Any, dict[str, Any]] | None":
+    """Apply the trained Paddle orientation classifier; return None when absent/not confident."""
     paddle = _paddle_document_angle(image)
-    if paddle is not None:
-        angle = int(paddle["angle"])
-        oriented = image.rotate(angle, expand=True) if angle else image
-        return oriented, {
-            "enabled": True,
-            "angle": angle,
-            "rotated": bool(angle),
-            "preferPortrait": prefer_portrait,
-            "source": "paddle-doc-orientation",
-            "score": paddle["score"],
-            "width": oriented.size[0],
-            "height": oriented.size[1],
-        }
+    if paddle is None:
+        return None
+    angle = int(paddle["angle"])
+    oriented = image.rotate(angle, expand=True) if angle else image
+    return oriented, {
+        "enabled": True,
+        "angle": angle,
+        "rotated": bool(angle),
+        "preferPortrait": prefer_portrait,
+        "source": "paddle-doc-orientation",
+        "score": paddle["score"],
+        "width": oriented.size[0],
+        "height": oriented.size[1],
+    }
 
-    osd = (
-        _tesseract_orientation_correction(image)
-        if _should_use_orientation_osd(image)
-        else {"ok": False, "skipped": "geometry is not near-square"}
-    )
-    osd_angle = _osd_preferred_pil_angle(osd)
+
+def _orient_geometry_candidates(
+    image, prefer_portrait: bool, osd_angle: "int | None"
+) -> "list[dict[str, Any]]":
+    """Score all four rotations with the geometric projection cascade."""
     candidates: list[dict[str, Any]] = []
     for angle in (0, 90, 180, 270):
         rotated = image.rotate(angle, expand=True) if angle else image
@@ -700,13 +748,40 @@ def _orient_document_image(image, *, auto_orient: bool = True, prefer_portrait: 
             "projection": projection,
             "osdBonus": osd_bonus,
         })
+    return candidates
 
+
+def _orient_pick_best(
+    candidates: "list[dict[str, Any]]", prefer_portrait: bool, osd_angle: "int | None"
+) -> dict[str, Any]:
+    """Pick the best rotation candidate, restricting to portrait ones when preferred."""
     pool = candidates
     if prefer_portrait and osd_angle is None:
         portrait_candidates = [item for item in candidates if item["portrait"]]
         if portrait_candidates:
             pool = portrait_candidates
-    best = max(pool, key=lambda item: item["score"])
+    return max(pool, key=lambda item: item["score"])
+
+
+def _orient_document_image(image, *, auto_orient: bool = True, prefer_portrait: bool = True) -> tuple[Any, dict[str, Any]]:
+    if not auto_orient:
+        return image, {"enabled": False, "angle": 0, "reason": "disabled", "width": image.size[0], "height": image.size[1]}
+
+    # A trained orientation classifier is authoritative when available: tesseract OSD fails on
+    # receipts and the geometric row/col score is backwards for narrow documents. Only the
+    # geometric cascade below runs when the model is absent or not confident.
+    paddle_oriented = _orient_with_paddle(image, prefer_portrait)
+    if paddle_oriented is not None:
+        return paddle_oriented
+
+    osd = (
+        _tesseract_orientation_correction(image)
+        if _should_use_orientation_osd(image)
+        else {"ok": False, "skipped": "geometry is not near-square"}
+    )
+    osd_angle = _osd_preferred_pil_angle(osd)
+    candidates = _orient_geometry_candidates(image, prefer_portrait, osd_angle)
+    best = _orient_pick_best(candidates, prefer_portrait, osd_angle)
     oriented = image.rotate(int(best["angle"]), expand=True) if best["angle"] else image
     return oriented, {
         "enabled": True,
@@ -912,6 +987,26 @@ def _text_boundary_document_crop(
     }
 
 
+def _ddc_run_tier(
+    runner: Any,
+    accept: Any,
+    partial_rejection: "dict[str, Any] | None",
+    save: bool,
+) -> "tuple[dict[str, Any], dict[str, Any] | None, bool]":
+    """Run one cascade tier; return (result, partial_rejection, accepted).
+
+    `runner(save)` produces the tier result; an accepted tier re-runs with save=True
+    when persisting. The first partial-edge rejection seen is kept for diagnostics."""
+    result = _reject_partial_edge_crop(runner(False))
+    if result.get("partialEdge") and partial_rejection is None:
+        partial_rejection = result
+    if not (result.get("ok") and accept(result)):
+        return result, partial_rejection, False
+    if save:
+        result = _reject_partial_edge_crop(runner(True))
+    return result, partial_rejection, True
+
+
 def _ddc_geometry_cascade(
     full: Any,
     source: Path,
@@ -922,35 +1017,38 @@ def _ddc_geometry_cascade(
     kwargs_text_region: dict[str, Any],
 ) -> "tuple[dict[str, Any] | None, dict[str, Any] | None]":
     """Run opencv → fill-ratio → opencv-fallback → text-region; return (early_result | None, partial_rejection)."""
-    opencv_result = _reject_partial_edge_crop(_opencv_document_crop(full, source, save=False, **kwargs_opencv))
-    if opencv_result.get("partialEdge") and partial_rejection is None:
-        partial_rejection = opencv_result
-    opencv_area, opencv_component, large_edge_component = _ddc_opencv_result_params(opencv_result)
-    if opencv_result.get("ok") and opencv_area <= 0.55 and not large_edge_component:
-        if not save:
-            return opencv_result, partial_rejection
-        return _reject_partial_edge_crop(_opencv_document_crop(full, source, save=True, **kwargs_opencv)), partial_rejection
+    def run_opencv(save_flag: bool) -> dict[str, Any]:
+        return _opencv_document_crop(full, source, save=save_flag, **kwargs_opencv)
 
-    fill_result = _reject_partial_edge_crop(_fill_ratio_document_crop(full, source, save=False, **kwargs_fill))
-    if fill_result.get("partialEdge") and partial_rejection is None:
-        partial_rejection = fill_result
-    if fill_result.get("ok") and _ddc_should_prefer_fill(fill_result, opencv_result, opencv_component, opencv_area):
-        if not save:
-            return fill_result, partial_rejection
-        return _reject_partial_edge_crop(_fill_ratio_document_crop(full, source, save=True, **kwargs_fill)), partial_rejection
+    def accept_opencv(result: dict[str, Any]) -> bool:
+        area, _component, large_edge_component = _ddc_opencv_result_params(result)
+        return area <= 0.55 and not large_edge_component
+
+    opencv_result, partial_rejection, accepted = _ddc_run_tier(run_opencv, accept_opencv, partial_rejection, save)
+    if accepted:
+        return opencv_result, partial_rejection
+    opencv_area, opencv_component, _large_edge = _ddc_opencv_result_params(opencv_result)
+
+    fill_result, partial_rejection, accepted = _ddc_run_tier(
+        lambda save_flag: _fill_ratio_document_crop(full, source, save=save_flag, **kwargs_fill),
+        lambda result: _ddc_should_prefer_fill(result, opencv_result, opencv_component, opencv_area),
+        partial_rejection, save,
+    )
+    if accepted:
+        return fill_result, partial_rejection
 
     if opencv_result.get("ok"):
         if not save:
             return opencv_result, partial_rejection
-        return _reject_partial_edge_crop(_opencv_document_crop(full, source, save=True, **kwargs_opencv)), partial_rejection
+        return _reject_partial_edge_crop(run_opencv(True)), partial_rejection
 
-    text_region_result = _reject_partial_edge_crop(_text_region_document_crop(full, source, save=False, **kwargs_text_region))
-    if text_region_result.get("partialEdge") and partial_rejection is None:
-        partial_rejection = text_region_result
-    if text_region_result.get("ok"):
-        if not save:
-            return text_region_result, partial_rejection
-        return _reject_partial_edge_crop(_text_region_document_crop(full, source, save=True, **kwargs_text_region)), partial_rejection
+    text_region_result, partial_rejection, accepted = _ddc_run_tier(
+        lambda save_flag: _text_region_document_crop(full, source, save=save_flag, **kwargs_text_region),
+        lambda result: True,
+        partial_rejection, save,
+    )
+    if accepted:
+        return text_region_result, partial_rejection
 
     return None, partial_rejection
 

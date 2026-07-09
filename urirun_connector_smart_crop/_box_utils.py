@@ -366,6 +366,24 @@ def _prefer_geometry_word_count(text_result: dict[str, Any]) -> int:
         return 0
 
 
+def _prefer_geometry_rules(
+    width_ratio: float,
+    height_ratio: float,
+    area_ratio: float,
+    word_count: int,
+    reaches_bottom: bool,
+    restores_high_header: bool,
+) -> bool:
+    """Decision rules once the guard chain has passed."""
+    if width_ratio <= 1.35 and area_ratio <= 1.50 and height_ratio >= 1.05:
+        return True
+    if word_count and word_count < 18 and 1.12 <= width_ratio <= 1.55 and area_ratio <= 1.55:
+        return True
+    if restores_high_header and width_ratio <= 1.45 and area_ratio <= 2.20 and height_ratio >= 1.22:
+        return True
+    return reaches_bottom and width_ratio <= 1.40 and area_ratio <= 1.65 and height_ratio >= 1.08
+
+
 def _prefer_geometry_over_text_boundary(text_result: dict[str, Any], geometry_result: dict[str, Any]) -> bool:
     if not _prefer_geometry_guard_result(geometry_result):
         return False
@@ -379,14 +397,10 @@ def _prefer_geometry_over_text_boundary(text_result: dict[str, Any], geometry_re
         return False
     width_ratio, height_ratio, area_ratio = _prefer_geometry_ratios(text_box, geometry_box)
     reaches_bottom, restores_high_header = _prefer_geometry_edge_flags(text_result, geometry_result, text_box, geometry_box)
-    if width_ratio <= 1.35 and area_ratio <= 1.50 and height_ratio >= 1.05:
-        return True
-    word_count = _prefer_geometry_word_count(text_result)
-    if word_count and word_count < 18 and 1.12 <= width_ratio <= 1.55 and area_ratio <= 1.55:
-        return True
-    if restores_high_header and width_ratio <= 1.45 and area_ratio <= 2.20 and height_ratio >= 1.22:
-        return True
-    return reaches_bottom and width_ratio <= 1.40 and area_ratio <= 1.65 and height_ratio >= 1.08
+    return _prefer_geometry_rules(
+        width_ratio, height_ratio, area_ratio,
+        _prefer_geometry_word_count(text_result), reaches_bottom, restores_high_header,
+    )
 
 
 def _background_box_around_text(full: Any, text_box: Any, *, max_side: int = 700) -> dict[str, Any]:
