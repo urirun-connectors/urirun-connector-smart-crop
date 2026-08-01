@@ -27,7 +27,8 @@ from urirun_connector_smart_crop.core import (
 
 ROUTE_CROP = "smartcrop://host/document/query/crop"
 ROUTE_DETECT = "smartcrop://host/document/query/detect"
-ALL_ROUTES = {ROUTE_CROP, ROUTE_DETECT}
+ROUTE_DOCTOR = "smartcrop://host/doctor/query/report"
+ALL_ROUTES = {ROUTE_CROP, ROUTE_DETECT, ROUTE_DOCTOR}
 
 
 def _fake_tesseract(monkeypatch, data: dict) -> None:

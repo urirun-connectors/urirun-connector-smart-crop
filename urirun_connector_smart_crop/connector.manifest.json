@@ -28,6 +28,7 @@
     "computer-vision"
   ],
   "routes": [
+    "smartcrop://host/doctor/query/report",
     "smartcrop://host/document/query/crop",
     "smartcrop://host/document/query/detect"
   ],
