@@ -75,8 +75,6 @@ def _paddle_document_angle(image, *, min_score: float = 0.55) -> dict[str, Any] 
         except Exception:  # noqa: BLE001 - any inference error: abandon paddle, use geometry
             return None
         if label == "0":
-            if score >= 0.80:
-                return {"angle": angle, "score": round(score, 4)}
             if best is None or score > best[0]:
                 best = (score, angle)
     if best and best[0] >= min_score:

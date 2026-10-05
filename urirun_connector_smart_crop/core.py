@@ -842,13 +842,15 @@ def _compute_text_extent(
     tops = [float(box[1]) for box in boxes]
     rights = [float(box[2]) for box in boxes]
     bottoms = [float(box[3]) for box in boxes]
-    if detected_text.get("clean"):
+    if detected_text.get("clean") or len(boxes) < 20:
         return min(lefts), min(tops), max(rights), max(bottoms)
+    # For horizontal boundaries, trim 1st/99th percentiles only if there are many stray words,
+    # but NEVER trim vertical boundaries (tops/bottoms) because receipt headers and totals reside on single edge lines.
     return (
         float(np.percentile(lefts, 1)),
-        float(np.percentile(tops, 1)),
+        min(tops),
         float(np.percentile(rights, 99)),
-        float(np.percentile(bottoms, 99)),
+        max(bottoms),
     )
 
 
