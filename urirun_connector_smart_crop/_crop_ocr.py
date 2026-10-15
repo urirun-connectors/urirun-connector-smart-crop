@@ -65,8 +65,14 @@ def _paddle_document_angle(image, *, min_score: float = 0.55) -> dict[str, Any] 
     except Exception:  # noqa: BLE001
         return None
     best: tuple[float, int] | None = None
+    max_side = 800
+    if max(image.size) > max_side:
+        scale = max_side / float(max(image.size))
+        eval_image = image.resize((max(1, int(image.size[0] * scale)), max(1, int(image.size[1] * scale))))
+    else:
+        eval_image = image
     for angle in (0, 90, 270, 180):  # 180 last: the model is weakest distinguishing it
-        rotated = image.rotate(angle, expand=True) if angle else image
+        rotated = eval_image.rotate(angle, expand=True) if angle else eval_image
         try:
             result = classifier.predict(np.asarray(rotated.convert("RGB")))[0]
             label = str(result["label_names"][0])
