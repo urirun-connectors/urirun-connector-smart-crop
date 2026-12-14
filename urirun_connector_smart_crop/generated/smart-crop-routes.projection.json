@@ -1,0 +1,50 @@
+{
+  "authority": "catalog_only_no_execution_grant",
+  "entries": [
+    {
+      "content_sha256": "sha256:27a7ba245409f6d32ff42492408fb7e47287f9187b6433f42768f67a942c0ada",
+      "effects": [
+        "read"
+      ],
+      "id": "smartcrop://host/doctor/query/report",
+      "scheme": "smartcrop",
+      "source_id": "SMART_CROP_ROUTES",
+      "source_kind": "connector",
+      "source_path": "urirun_connector_smart_crop/connector.manifest.json",
+      "uri": "smartcrop://host/doctor/query/report"
+    },
+    {
+      "content_sha256": "sha256:27a7ba245409f6d32ff42492408fb7e47287f9187b6433f42768f67a942c0ada",
+      "effects": [
+        "read"
+      ],
+      "id": "smartcrop://host/document/query/crop",
+      "scheme": "smartcrop",
+      "source_id": "SMART_CROP_ROUTES",
+      "source_kind": "connector",
+      "source_path": "urirun_connector_smart_crop/connector.manifest.json",
+      "uri": "smartcrop://host/document/query/crop"
+    },
+    {
+      "content_sha256": "sha256:27a7ba245409f6d32ff42492408fb7e47287f9187b6433f42768f67a942c0ada",
+      "effects": [
+        "read"
+      ],
+      "id": "smartcrop://host/document/query/detect",
+      "scheme": "smartcrop",
+      "source_id": "SMART_CROP_ROUTES",
+      "source_kind": "connector",
+      "source_path": "urirun_connector_smart_crop/connector.manifest.json",
+      "uri": "smartcrop://host/document/query/detect"
+    }
+  ],
+  "entry_count": 3,
+  "generated_by": "wellmanifest-registry/0.1.0",
+  "grants_execution_authority": false,
+  "projection_id": "SMART_CROP_ROUTES_V1",
+  "schema": "wellmanifest.registry/projection/v1",
+  "source_dsl": "urirun_connector_smart_crop/connector.registry.policy",
+  "spec_sha256": "sha256:f1b36487b40ed0228281983ef2cdb55d2d444c514f279713fa7b13f107f6a775",
+  "target_schema": "wellmanifest.registry/connectors/v1",
+  "ttl": null
+}
