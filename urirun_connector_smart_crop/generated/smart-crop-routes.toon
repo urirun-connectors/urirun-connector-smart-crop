@@ -1,0 +1,5 @@
+# wellmanifest.registry/toon@1 projection=SMART_CROP_ROUTES_V1 schema=wellmanifest.registry/connectors/v1
+entries[3]{id,uri,source_kind,effects}:
+  smartcrop://host/doctor/query/report,smartcrop://host/doctor/query/report,connector,read
+  smartcrop://host/document/query/crop,smartcrop://host/document/query/crop,connector,read
+  smartcrop://host/document/query/detect,smartcrop://host/document/query/detect,connector,read

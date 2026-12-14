@@ -1,0 +1,23 @@
+{
+  "artifactSha256": "sha256:bf5fd282f3788a7b5d4c4473fd5fcbb34c7ee4917df878c6c8a5d366ccf7f425",
+  "entryCount": 3,
+  "extraArtifacts": [
+    {
+      "artifactSha256": "sha256:9a565edfd32c893d27b5c88f0895f472ab00ec2b1d2d2b8e460da15fe31b088b",
+      "format": "toon@1",
+      "path": "urirun_connector_smart_crop/generated/smart-crop-routes.toon"
+    }
+  ],
+  "generator": {
+    "name": "wellmanifest-registry",
+    "version": "0.1.0"
+  },
+  "projectionId": "SMART_CROP_ROUTES_V1",
+  "schema": "wellmanifest.registry/sidecar/v1",
+  "semanticSha256": "sha256:de91345e845af98d13a5a56f8fd6593eb29d0f920ea669a0a38feb1acf40e13e",
+  "source": "urirun_connector_smart_crop/connector.registry.policy",
+  "specSha256": "sha256:f1b36487b40ed0228281983ef2cdb55d2d444c514f279713fa7b13f107f6a775",
+  "target": "urirun_connector_smart_crop/generated/smart-crop-routes.projection.json",
+  "targetFormat": "repo-json@1",
+  "targetSchema": "wellmanifest.registry/connectors/v1"
+}
